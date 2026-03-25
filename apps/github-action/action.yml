@@ -1,0 +1,84 @@
+name: EdgePoint validation run
+description: POST /v1/runs and optionally poll until terminal (no backend logic duplicated here).
+
+inputs:
+  api_url:
+    description: EdgePoint API base URL
+    required: true
+  api_key:
+    description: Full API key (format uuid.secret, same as Bearer value)
+    required: true
+  job_type:
+    description: http_probe or shell
+    required: false
+    default: http_probe
+  regions_csv:
+    description: Comma-separated region slugs
+    required: false
+    default: local-a
+  spec_json:
+    description: JSON object for job spec
+    required: false
+    default: '{"method":"GET","url":"https://example.com","expected_status":200}'
+  wait_seconds:
+    description: Poll until terminal (0 disables)
+    required: false
+    default: "0"
+
+outputs:
+  run_id:
+    description: Created run UUID
+    value: ${{ steps.create.outputs.run_id }}
+
+runs:
+  using: composite
+  steps:
+    - id: create
+      name: Create run
+      shell: bash
+      env:
+        API_URL: ${{ inputs.api_url }}
+        API_KEY: ${{ inputs.api_key }}
+        JOB_TYPE: ${{ inputs.job_type }}
+        REGIONS_CSV: ${{ inputs.regions_csv }}
+        SPEC: ${{ inputs.spec_json }}
+      run: |
+        set -euo pipefail
+        REG_JSON=$(echo "$REGIONS_CSV" | jq -R 'split(",") | map(gsub("^\\s+|\\s+$";"")) | map(select(length>0))')
+        BODY=$(jq -n --argjson regions "$REG_JSON" --arg jt "$JOB_TYPE" --argjson spec "$(echo "$SPEC" | jq -c .)" \
+          '{job_type:$jt, spec:$spec, regions:$regions, timeout_seconds:1800}')
+        RESP=$(curl -sS -X POST "$API_URL/v1/runs" \
+          -H "Authorization: Bearer $API_KEY" \
+          -H "Content-Type: application/json" \
+          -d "$BODY")
+        echo "$RESP"
+        RUN_ID=$(echo "$RESP" | jq -r '.run.id // empty')
+        if [[ -z "$RUN_ID" || "$RUN_ID" == "null" ]]; then
+          echo "::error::Could not parse .run.id from API response"
+          exit 1
+        fi
+        echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+    - name: Wait for terminal
+      shell: bash
+      if: ${{ inputs.wait_seconds != '0' }}
+      env:
+        API_URL: ${{ inputs.api_url }}
+        API_KEY: ${{ inputs.api_key }}
+        RUN_ID: ${{ steps.create.outputs.run_id }}
+        WAIT: ${{ inputs.wait_seconds }}
+      run: |
+        set -euo pipefail
+        end=$((SECONDS + WAIT))
+        while (( SECONDS < end )); do
+          R=$(curl -sS "$API_URL/v1/runs/$RUN_ID" -H "Authorization: Bearer $API_KEY")
+          ST=$(echo "$R" | jq -r '.run.status // empty')
+          echo "run status: $ST"
+          case "$ST" in
+            passed) exit 0 ;;
+            failed|timed_out|partial_failure) exit 1 ;;
+            canceled) exit 0 ;;
+          esac
+          sleep 2
+        done
+        echo "::error::Timeout waiting for run"
+        exit 1

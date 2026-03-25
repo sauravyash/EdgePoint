@@ -1,0 +1,17 @@
+DROP TABLE IF EXISTS usage_records;
+DROP TABLE IF EXISTS log_chunks;
+DROP TABLE IF EXISTS run_events;
+DROP TABLE IF EXISTS artifacts;
+DROP TABLE IF EXISTS executions;
+DROP TABLE IF EXISTS run_targets;
+DROP TABLE IF EXISTS runs;
+DROP TABLE IF EXISTS regions;
+DROP TABLE IF EXISTS providers;
+DROP TABLE IF EXISTS api_keys;
+DROP TABLE IF EXISTS projects;
+DROP TABLE IF EXISTS organizations;
+
+DROP TYPE IF EXISTS provider_type;
+DROP TYPE IF EXISTS execution_status;
+DROP TYPE IF EXISTS run_target_status;
+DROP TYPE IF EXISTS run_status;
